@@ -535,6 +535,129 @@ if st.button("Predict Transaction"):
     else:
         st.warning("Prediction differs from the actual dataset result.")
 
+
+
+# Fraud Transaction Explorer
+
+st.subheader("🚨 Fraud Transaction Explorer")
+
+st.write(
+    "Automatically identify all transactions predicted "
+    "as potentially fraudulent by the model."
+)
+
+# Generate predictions for all transactions
+if "fraud_probabilities" not in st.session_state:
+
+    all_transactions = data.copy()
+
+    if "Hour" not in all_transactions.columns:
+        all_transactions["Hour"] = (
+            all_transactions["Time"] // 3600
+        ) % 24
+
+    all_features = all_transactions.drop(
+        columns=["Class"]
+    )
+
+    all_features = all_features[scaler.feature_names_in_]
+
+    all_scaled = scaler.transform(all_features)
+
+    st.session_state["fraud_probabilities"] = (
+        model.predict_proba(all_scaled)[:, 1]
+    )
+
+# Get predicted fraud transactions
+fraud_probabilities = st.session_state["fraud_probabilities"]
+
+fraud_mask = fraud_probabilities >= threshold
+
+fraud_transactions = pd.DataFrame({
+    "Transaction Number": [
+        f"TXN-{i+1:06d}" for i in range(len(data))
+    ],
+    "Amount": data["Amount"].values,
+    "Fraud Probability": fraud_probabilities * 100
+})
+
+fraud_transactions = fraud_transactions[fraud_mask]
+
+st.metric(
+    "Predicted Fraud Transactions",
+    len(fraud_transactions)
+)
+
+st.dataframe(
+    fraud_transactions,
+    use_container_width=True
+)
+
+# Download fraud transaction list
+csv_data = fraud_transactions.to_csv(index=False)
+
+st.download_button(
+    label="Download Fraud Transactions CSV",
+    data=csv_data,
+    file_name="predicted_fraud_transactions.csv",
+    mime="text/csv"
+)
+
+# Search Individual Transaction
+
+st.subheader("🔎 Search Transaction")
+
+st.write(
+    "Enter a transaction reference number to check "
+    "whether the model identifies it as potentially fraudulent."
+)
+
+transaction_id = st.text_input(
+    "Enter Transaction Reference",
+    placeholder="Example: TXN-000125"
+)
+
+if st.button("Search Transaction"):
+
+    transaction_id = transaction_id.strip().upper()
+
+    if (
+        transaction_id.startswith("TXN-")
+        and transaction_id[4:].isdigit()
+    ):
+
+        transaction_index = int(transaction_id[4:]) - 1
+
+        if 0 <= transaction_index < len(data):
+
+            probability = fraud_probabilities[transaction_index]
+
+            transaction_amount = data.iloc[transaction_index]["Amount"]
+
+            st.write("Transaction Reference:", transaction_id)
+
+            st.metric(
+                "Transaction Amount",
+                f"{transaction_amount:.2f}"
+            )
+
+            st.metric(
+                "Fraud Probability",
+                f"{probability * 100:.2f}%"
+            )
+
+            if probability >= threshold:
+                st.error("Prediction: Potential Fraudulent Transaction")
+            else:
+                st.success("Prediction: Genuine Transaction")
+
+        else:
+            st.warning("Transaction reference not found.")
+
+    else:
+        st.warning("Please enter a valid reference, e.g. TXN-000125.")
+
+
 st.subheader("Project Summary")
 
 st.write(
